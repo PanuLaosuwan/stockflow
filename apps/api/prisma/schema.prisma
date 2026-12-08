@@ -1,0 +1,224 @@
+generator client {
+  provider = "prisma-client"
+  output = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+datasource db {
+  provider = "postgresql"
+}
+enum SystemRole {
+  MANAGER
+  HEAD
+}
+enum EventRole {
+  HEAD_STOCK
+  HEAD_BAR
+  ASSISTANT
+  HEAD_MANPOWER
+}
+enum PointKind {
+  BAR
+  STOCK
+  CONTROL_CENTER
+}
+model User {
+  counts InventoryCount[]
+  id String @id @default(uuid())
+  username String @unique
+  passwordHash String
+  nickname String
+  fullName String
+  phone String @default("")
+  line String @default("")
+  role SystemRole @default(HEAD)
+  movementsCreated Movement[] @relation("MovementCreator")
+  movementsUpdated Movement[] @relation("MovementEditor")
+  movementsConfirmed Movement[] @relation("MovementConfirmer")
+  receiptsCreated Receipt[] @relation("ReceiptCreator")
+  receiptsUpdated Receipt[] @relation("ReceiptEditor")
+  sessions Session[]
+  memberships Membership[]
+  createdAt DateTime @default(now())
+}
+model Session {
+  id String @id
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  @@index([userId])
+}
+model Event {
+  coverImage String?
+  counts InventoryCount[]
+  id String @id @default(uuid())
+  venue String @default("")
+  startDate DateTime? @db.Date
+  endDate DateTime? @db.Date
+  name String
+  createdAt DateTime @default(now())
+  movements Movement[]
+  receipts Receipt[]
+  products EventProduct[]
+  points Point[]
+  memberships Membership[]
+}
+model Point {
+  primaryStockId String?
+  primaryStock Point? @relation("BarStock", fields: [eventId, primaryStockId], references: [eventId, id], onDelete: NoAction, onUpdate: NoAction)
+  suppliedBars Point[] @relation("BarStock")
+  @@index([eventId, primaryStockId])
+  counts InventoryCount[]
+  id String @id @default(uuid())
+  eventId String
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  name String
+  kind PointKind
+  assignments Assignment[]
+  sentMovements Movement[] @relation("MovementSource")
+  receivedMovements Movement[] @relation("MovementDestination")
+  receipts Receipt[]
+  @@unique([eventId, id])
+  @@unique([eventId, name])
+}
+model Membership {
+  id String @id @default(uuid())
+  eventId String
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role EventRole
+  assignments Assignment[]
+  @@unique([eventId,userId])
+}
+model Assignment {
+  membershipId String
+  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  pointId String
+  point Point @relation(fields: [pointId], references: [id], onDelete: Cascade)
+  @@id([membershipId,pointId])
+}
+
+model Product {
+  counts InventoryCount[]
+  id String @id @default(uuid())
+  code Int @unique @default(autoincrement())
+  name String
+  category String
+  primaryUnit String
+  secondaryUnit String
+  unitsPerPrimary Int
+  volumeMl Float?
+  movementLines MovementLine[]
+  receiptLines ReceiptLine[]
+  events EventProduct[]
+  createdAt DateTime @default(now())
+}
+model EventProduct {
+  eventId String
+  productId String
+  position Int
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  @@id([eventId, productId])
+  @@index([eventId, position])
+}
+
+model Receipt {
+  id String @id @default(uuid())
+  code Int @unique @default(autoincrement())
+  requestId String @unique
+  requestHash String
+  eventId String
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  stockPointId String
+  stock Point @relation(fields: [eventId, stockPointId], references: [eventId, id], onDelete: NoAction)
+  receivedAt DateTime @db.Timestamptz(3)
+  note String @default("")
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  createdById String?
+  createdBy User? @relation("ReceiptCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedById String?
+  updatedBy User? @relation("ReceiptEditor", fields: [updatedById], references: [id], onDelete: SetNull)
+  version Int @default(1)
+  lines ReceiptLine[]
+  @@index([eventId, receivedAt])
+  @@index([stockPointId])
+}
+model ReceiptLine {
+  receiptId String
+  receipt Receipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  productId String
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  quantity Int
+  position Int
+  @@id([receiptId, productId])
+  @@index([productId])
+}
+
+model Movement {
+  id String @id @default(uuid())
+  code Int @unique @default(autoincrement())
+  requestId String @unique
+  requestHash String
+  eventId String
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  kind String
+  status String
+  sourceId String
+  source Point @relation("MovementSource", fields: [eventId, sourceId], references: [eventId, id], onDelete: NoAction)
+  destinationId String?
+  destination Point? @relation("MovementDestination", fields: [eventId, destinationId], references: [eventId, id], onDelete: NoAction)
+  businessDate DateTime @db.Date
+  occurredAt DateTime @db.Timestamptz(3)
+  reason String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  confirmedAt DateTime? @db.Timestamptz(3)
+  createdById String?
+  createdBy User? @relation("MovementCreator", fields:[createdById], references:[id], onDelete:SetNull)
+  updatedById String?
+  updatedBy User? @relation("MovementEditor", fields:[updatedById], references:[id], onDelete:SetNull)
+  confirmedById String?
+  confirmedBy User? @relation("MovementConfirmer", fields:[confirmedById], references:[id], onDelete:SetNull)
+  version Int @default(1)
+  lines MovementLine[]
+  @@index([eventId,businessDate])
+  @@index([sourceId])
+  @@index([destinationId])
+}
+model MovementLine {
+  movementId String
+  movement Movement @relation(fields:[movementId], references:[id], onDelete:Cascade)
+  productId String
+  product Product @relation(fields:[productId], references:[id], onDelete:Cascade)
+  quantity Int
+  position Int
+  @@id([movementId,productId])
+  @@index([productId])
+}
+
+model InventoryCount {
+  id String @id @default(uuid())
+  eventId String
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  pointId String
+  point Point @relation(fields: [eventId, pointId], references: [eventId, id], onDelete: NoAction)
+  productId String
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  businessDate DateTime @db.Date
+  round String
+  countedAt DateTime @db.Timestamptz(3)
+  dryUnits Int
+  wetUnits Int
+  wetMl Decimal @db.Decimal(14, 3)
+  version Int @default(1)
+  actorId String?
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  @@unique([eventId, pointId, productId, businessDate, round])
+  @@index([eventId, businessDate])
+  @@index([pointId])
+  @@index([productId])
+}

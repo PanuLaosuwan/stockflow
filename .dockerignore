@@ -1,0 +1,15 @@
+node_modules
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+.git
+.agents
+work
+docs
+coverage
+**/*.tsbuildinfo
+**/.DS_Store
+
+.stockflow-access.txt
+**/src/generated

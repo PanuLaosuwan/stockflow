@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+.DS_Store
+coverage/
+apps/api/src/generated/
+work/
+!.env.production.example
+
+.stockflow-access.txt
