@@ -16,7 +16,7 @@ const child = spawn(process.execPath, ["dist/main.js"], {
     HOST: "127.0.0.1",
     PORT: "3099",
     PGHOST: "127.0.0.1",
-    PGPORT: "54329",
+    PGPORT: process.env.STOCKFLOW_TEST_DB_PORT ?? "54329",
     PGUSER: "stockflow",
     PGPASSWORD: "stockflow_local",
     PGDATABASE: "stockflow_team_test",
@@ -817,6 +817,25 @@ try {
   await call(countBase + "/batch", "PUT", {...batchBody,lines:[{...batchBody.lines[0],version:1,dryPrimary:0}]}, hc);
   eq((await batchReport()).find(c => c.productId === moveProduct.id).dryUnits, 0);
   eq((await batchReport()).find(c => c.productId === countLiquor.id).wetMl, 350);
+  // Whole-round cancellation is atomic and uses the same scope as counting.
+  const beforeCancel = await batchReport();
+  const cancelPayload = {pointId:moveA.id,businessDate:"2027-04-13",round:"H03",
+    counts:beforeCancel.map(c=>({id:c.id,version:c.version}))};
+  await call(countBase+"/round","DELETE",cancelPayload,manager,403);
+  await call(countBase+"/round","DELETE",cancelPayload,hc,403,false);
+  await call(countBase+"/round","DELETE",{...cancelPayload,counts:cancelPayload.counts.slice(0,1)},hc,409);
+  await call(countBase+"/round","DELETE",{...cancelPayload,counts:cancelPayload.counts.map(c=>({...c,version:c.version+1}))},hc,409);
+  eq((await batchReport()).length,2);
+  await call(moveRoot+"/members","PUT",{userId:head.id,role:"HEAD_BAR",pointIds:[moveB.id]},manager);
+  await call(countBase+"/round","DELETE",cancelPayload,hc,403);
+  await call(moveRoot+"/members","PUT",{userId:head.id,role:"HEAD_BAR",pointIds:[moveA.id]},manager);
+  eq((await call(countBase+"/round","DELETE",cancelPayload,hc)).data.removed,2);
+  eq((await batchReport()).length,0);
+  eq((await countReport()).counts.length,2); // Different round is untouched.
+  await call(countBase+"/round","DELETE",cancelPayload,hc,409);
+  await call(countBase+"/batch","PUT",batchBody,hc); // Fresh reporting starts at version zero.
+  eq((await batchReport()).length,2);
+  await call(moveRoot+"/members","PUT",{userId:head.id,role:"ASSISTANT",pointIds:[]},manager);
   const stockB = (await call(moveRoot + "/points", "POST", {name:"Stock B",kind:"STOCK"},manager,201)).data;
   const assignBar = (bar, primaryStockId, status = 200) => call(moveRoot + "/points/" + bar.id, "PUT",
     {name:bar.name,kind:"BAR",primaryStockId},manager,status);
@@ -869,6 +888,13 @@ try {
   eq(groupView.managedPointIds.sort(), [moveB.id,stockB.id].sort());
   eq(groupView.history.find(m => m.id === crossGroup.id).canEdit,false);
   await call(moveBase,"POST",{...movementBody(moveA.id, moveB.id,1),requestId:randomUUID()},hc,403);
+  for (const managedPoint of [stockB.id,moveB.id]) {
+    await call(countBase,"PUT",{...countBody,pointId:managedPoint,businessDate:"2027-04-20",round:"CLOSE",countedAt:undefined},hc);
+    const closing = (await call(countBase+"?pointId="+managedPoint+"&businessDate=2027-04-20&round=CLOSE","GET",undefined,hc)).data.counts;
+    eq((await call(countBase+"/round","DELETE",{pointId:managedPoint,businessDate:"2027-04-20",round:"CLOSE",counts:closing.map(c=>({id:c.id,version:c.version}))},hc)).data.removed,1);
+    eq((await call(countBase+"?pointId="+managedPoint+"&businessDate=2027-04-20&round=CLOSE","GET",undefined,hc)).data.counts,[]);
+    eq((await call(countBase+"?businessDate=2027-04-20&usage=true","GET",undefined,hc)).data.counts,[]);
+  }
   const groupTransfer = await makeMove(moveB.id, moveA.id, 1);
   eq((await report()).history.find(m => m.id === groupTransfer.id).canEdit,true);
   await call(moveBase + "/" + groupTransfer.id,"PUT",{...movementBody(moveA.id,moveB.id,2),version:1},hc,403);

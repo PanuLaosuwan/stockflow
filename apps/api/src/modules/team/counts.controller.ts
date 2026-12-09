@@ -93,6 +93,31 @@ export class CountsController {
       return Array.from(latest.values(), row => ({ ...row, businessDate: row.businessDate.toISOString().slice(0,10), wetMl: Number(row.wetMl) }));
     }, { isolationLevel: 'RepeatableRead' });
   }
+  @Delete('round') async removeRound(@Req() r: Request, @Param('eventId') eventId: string, @Body() body: unknown) {
+    this.s.mutation(r);
+    const actor = await this.s.actor(r);
+    const d = parse(selection.extend({ counts: z.array(z.object({
+      id: z.string().uuid(), version: z.number().int().positive(),
+    }).strict()).min(1).max(500) }).strict(), body);
+    if (new Set(d.counts.map(row => row.id)).size !== d.counts.length) throw new BadRequestException('ยอดนับต้องไม่ซ้ำกัน');
+    return this.s.db.$transaction(async tx => {
+      await this.s.lock(tx);
+      const permission = new MovementsController(this.s);
+      permission.access(await permission.scope(tx, eventId, actor.id, true), d.pointId);
+      const where = { eventId, pointId: d.pointId, businessDate: new Date(d.businessDate + 'T00:00:00Z'),
+        round: matchingRound(d.round.startsWith('H') ? d.round.slice(0,3) : d.round) };
+      const rows = await tx.inventoryCount.findMany({ where, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }] });
+      // Match the visible latest correction per SKU, and remove legacy hour aliases together.
+      const latest = new Map<string, typeof rows[number]>();
+      for (const row of rows) if (!latest.has(row.productId)) latest.set(row.productId, row);
+      const expected = new Map(d.counts.map(row => [row.id, row.version]));
+      if (latest.size !== expected.size || [...latest.values()].some(row => expected.get(row.id) !== row.version)) {
+        throw new ConflictException('ยอดรอบนี้เปลี่ยนแล้ว กรุณาปิดหน้าต่างและโหลดใหม่ก่อนยกเลิก');
+      }
+      const removed = await tx.inventoryCount.deleteMany({ where });
+      return { removed: removed.count };
+    });
+  }
   @Delete(':id') async remove(@Req() r: Request, @Param('eventId') eventId: string, @Param('id') id: string, @Body() body: unknown) {
     this.s.mutation(r);
     const actor = await this.s.actor(r);

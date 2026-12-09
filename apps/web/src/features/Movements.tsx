@@ -1,3 +1,4 @@
+import { orderStockAndBars } from "../lib/pointOrder";
 import { createUuid } from "../lib/uuid";
 import { EventDayTabs } from "../components/EventDayTabs";
 import type { EventDetails } from "../lib/api";
@@ -274,13 +275,13 @@ function MovementForm({
           label="ปลายทาง"
           required
           value={destinationId}
+          sx={{ '& .MuiSelect-select': { color: data.points.find(p => p.id === destinationId)?.kind === 'STOCK' ? 'primary.main' : 'text.primary' } }}
           onChange={(e) => setDestinationId(e.target.value)}
         >
-          {data.points
+          {orderStockAndBars(data.points)
             .filter((p) => p.id !== sourceId)
-            .sort((a,b) => Number(b.primaryStockId === sourceId) - Number(a.primaryStockId === sourceId))
             .map((p) => (
-              <MenuItem key={p.id} value={p.id}>
+              <MenuItem key={p.id} value={p.id} sx={{ color: p.kind === 'STOCK' ? 'primary.main' : 'text.primary', pl: p.kind === 'BAR' && p.primaryStockId ? 4 : 2 }}>
                 {p.name} ({p.kind === "STOCK" ? "Stock" : "Bar"})
               </MenuItem>
             ))}

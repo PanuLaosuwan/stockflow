@@ -1,3 +1,4 @@
+import { ConfirmDelete } from "../components/Forms";
 import { EventDayTabs } from "../components/EventDayTabs";
 import type { EventDetails } from "../lib/api";
 import { CountRemainderText } from "../components/CountRemainderText";
@@ -31,8 +32,12 @@ export function Counts({ eventId, event }: { eventId: string; event: EventDetail
   const [manualTime, setManualTime] = useState(false);
   const [error,setError] = useState(''), [success,setSuccess] = useState(''), [loading,setLoading] = useState(true);
   const [bulk,setBulk] = useState(false);
+  const [cancelRound, setCancelRound] = useState<null | {
+    pointId: string; businessDate: string; round: string; detail: string;
+    counts: { id: string; version: number }[];
+  }>(null);
   useEffect(() => {
-    if (manualTime || bulk || mode !== 'H') return;
+    if (manualTime || bulk || cancelRound || mode !== 'H') return;
     const syncHour = () => {
       const now = dayjs().tz(zone).startOf('hour');
       setTime(previous => previous?.isSame(now) ? previous : now);
@@ -40,7 +45,7 @@ export function Counts({ eventId, event }: { eventId: string; event: EventDetail
     syncHour();
     const timer = window.setInterval(syncHour, 1000);
     return () => window.clearInterval(timer);
-  }, [bulk, manualTime, mode]);
+  }, [bulk, manualTime, mode, cancelRound]);
   const sequence = useRef(0);
   const valid = tab !== 'entry' || Boolean(date?.isValid() && (mode !== 'H' || time?.isValid()));
   const businessDate = date?.isValid() ? date.format('YYYY-MM-DD') : '';
@@ -67,7 +72,7 @@ export function Counts({ eventId, event }: { eventId: string; event: EventDetail
     finally { if(seq === sequence.current) setLoading(false); }
   }
   useEffect(() => { void refresh(); return () => { sequence.current++; }; },[eventId,businessDate,queryRound,valid,tab,reportDay]);
-  const pointCounts = data.counts.filter(count => count.pointId === pointId);
+  const pointCounts = data.counts.filter(count => count.pointId === pointId && (tab !== 'entry' || (count.businessDate === businessDate && (count.round.startsWith('H') ? count.round.slice(0,3) : count.round) === round)));
   const byProduct = new Map(pointCounts.map(count => [count.productId, count]));
   const catalog = new Set(data.catalogIds);
   const pointProducts = data.products.filter(product => catalog.has(product.id) || byProduct.has(product.id));
@@ -110,7 +115,16 @@ export function Counts({ eventId, event }: { eventId: string; event: EventDetail
         {tab === 'entry' && mode === 'H' && <TimePicker label="รอบชั่วโมง" value={time} onChange={value => { setManualTime(true); setTime(value); }} views={['hours']} format="HH:00" ampm={false} sx={{minWidth:0,flex:1}} />}
         {tab === 'entry' && <Button variant="contained" sx={{flexShrink:0}} disabled={loading || !valid || !!error || !pointId || !pointProducts.length} onClick={() => setBulk(true)}>บันทึกยอด</Button>}
       </Stack>
+      {tab === 'entry' && <Button color="error" disabled={loading || !valid || !!error || !pointCounts.length} onClick={() => setCancelRound({
+        pointId, businessDate, round, counts: pointCounts.map(count => ({ id: count.id, version: count.version })),
+        detail: `${point?.name} · ${date?.format('DD/MM/YYYY')} · ${roundLabel} · ${pointCounts.length} สินค้า จะลบยอดนับทั้งหมดของรอบนี้และกลับเป็นยังไม่รายงาน รายงานที่เกี่ยวข้องจะคำนวณใหม่`,
+      })}>ยกเลิกยอดนับรอบนี้</Button>}
     </Stack>
+    {cancelRound && <ConfirmDelete title="ยกเลิกยอดนับรอบนี้?" detail={cancelRound.detail} onClose={() => setCancelRound(null)} onConfirm={async () => {
+      const { detail: _detail, ...payload } = cancelRound;
+      await api(`/events/${eventId}/counts/round`, 'DELETE', payload);
+      await refresh(); setSuccess('ยกเลิกยอดนับรอบนี้แล้ว กลับเป็นยังไม่รายงาน');
+    }} />}
     {tab === 'entry' && <>
     {bulk && <BulkCountForm onLatest={() => api<LatestCount[]>(`/events/${eventId}/counts/latest?${new URLSearchParams({pointId,businessDate,round})}`)} products={pointProducts} counts={pointCounts} context={`${point?.name} · วันงาน ${date?.format('DD/MM/YYYY')} · ${roundLabel}`} onClose={() => setBulk(false)} onSave={async lines => {
       await api(`/events/${eventId}/counts/batch`, 'PUT', {pointId,businessDate,round,countedAt,lines});
