@@ -103,6 +103,26 @@ export async function testInventoryRules(call, eq, manager, base) {
   await call(root+'/counts','PUT',{...countBody,productId:liquor.id,version:0,countedAt:new Date().toISOString(),unitsPerPrimary:1,dryPrimary:0,wetSecondary:0,wetMl:350},manager);
   eq((await report()).available[stock.id][liquor.id],0.5);
   await call(movements,'POST',{...body(stock.id,bar.id,1),lines:[liquorLine]},manager,400);
+  // Primary-only products work through receipts, movements and count entry.
+  const primaryInput = {name:'Primary only',category:'merchandise',primaryUnit:'ชิ้น',volumeMl:null};
+  const primaryOnly = (await call(root+'/products/new','POST',primaryInput,manager,201)).data;
+  eq(primaryOnly.secondaryUnit,''); eq(primaryOnly.unitsPerPrimary,1);
+  await call('/products','POST',{...primaryInput,secondaryUnit:'ชิ้น'},manager,400);
+  await call('/products','POST',{...primaryInput,unitsPerPrimary:12},manager,400);
+  await call('/products/'+primaryOnly.id,'PUT',{...primaryInput,secondaryUnit:null},manager);
+  const primaryLine = {productId:primaryOnly.id,primaryQuantity:3,secondaryQuantity:0,unitsPerPrimary:1};
+  const primaryReceipt = {requestId:randomUUID(),stockPointId:stock.id,receivedAt:new Date().toISOString(),note:'',lines:[primaryLine]};
+  await call(root+'/receipts','POST',{...primaryReceipt,lines:[{...primaryLine,secondaryQuantity:1}]},manager,400);
+  await call(root+'/receipts','POST',primaryReceipt,manager,201);
+  await call(movements,'POST',{...body(stock.id,null,1,'ISSUE'),lines:[{...primaryLine,secondaryQuantity:1}]},manager,400);
+  const primaryTransfer = (await call(movements,'POST',{...body(stock.id,bar.id,1),lines:[primaryLine]},manager,201)).data;
+  await confirm(primaryTransfer.id);
+  eq((await report()).available[bar.id][primaryOnly.id],3);
+  const primaryCount = {...countBody,pointId:bar.id,productId:primaryOnly.id,version:0,unitsPerPrimary:1,dryPrimary:1,wetPrimary:1,wetSecondary:0,countedAt:new Date().toISOString()};
+  await call(root+'/counts','PUT',{...primaryCount,wetSecondary:1},manager,400);
+  await call(root+'/counts/batch','PUT',{pointId:bar.id,businessDate:today,round:'OPEN',countedAt:primaryCount.countedAt,lines:[{productId:primaryOnly.id,version:0,unitsPerPrimary:1,dryPrimary:1,wetPrimary:1,wetSecondary:0,wetMl:0}]},manager);
+  const primaryCountReport=(await call(root+'/counts?pointId='+bar.id+'&round=OPEN','GET',undefined,manager)).data;
+  eq(primaryCountReport.counts.find(c=>c.productId===primaryOnly.id).wetUnits,1);
   await call('/events/'+event.id,'DELETE',undefined,manager);
-  for (const p of [product,never,liquor]) await call('/products/'+p.id,'DELETE',undefined,manager);
+  for (const p of [product,never,liquor,primaryOnly]) await call('/products/'+p.id,'DELETE',undefined,manager);
 }

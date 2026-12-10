@@ -201,7 +201,7 @@ function MovementForm({
         const items = lines.map((l) => {
           if (!l.product) throw new Error("กรุณาเลือกสินค้าให้ครบ");
           const primaryQuantity = Number(l.primary),
-            secondaryQuantity = Number(l.secondary);
+            secondaryQuantity = l.product.secondaryUnit ? Number(l.secondary) : 0;
           if (
             !Number.isInteger(primaryQuantity) ||
             !Number.isInteger(secondaryQuantity) ||
@@ -367,7 +367,7 @@ function MovementForm({
                 onChange={(e) => change(line.key, { primary: e.target.value, ...(kind === "TRANSFER" ? { secondary: "0" } : {}) })}
                 slotProps={{ htmlInput: { min: 0, max: 2147483647, step: 1 } }}
               />
-              {kind !== "TRANSFER" && (<TextField
+              {kind !== "TRANSFER" && line.product?.secondaryUnit && (<TextField
                 fullWidth
                 label={`เศษ${line.product?.secondaryUnit ?? "หน่วยรอง"}`}
                 type="number"
@@ -381,7 +381,7 @@ function MovementForm({
             {kind === "TRANSFER" && Number(line.secondary) > 0 && (
               <Alert severity="info">รายการเดิมมีเศษ {line.secondary} {line.product?.secondaryUnit} ระบบคงยอดเดิมไว้ หากแก้จำนวนจะใช้เฉพาะจำนวนเต็มหน่วยหลัก</Alert>
             )}
-            {line.product && (
+            {line.product?.secondaryUnit && (
               <Typography variant="caption">
                 1 {line.product.primaryUnit} = {line.product.unitsPerPrimary}{" "}
                 {line.product.secondaryUnit}

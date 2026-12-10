@@ -133,7 +133,7 @@ function ReceiptForm({
         const items = lines.map((l) => {
           if (!l.product) throw new Error("กรุณาเลือกสินค้าให้ครบ");
           const primaryQuantity = Number(l.primary),
-            secondaryQuantity = Number(l.secondary);
+            secondaryQuantity = l.product.secondaryUnit ? Number(l.secondary) : 0;
           if (
             !Number.isInteger(primaryQuantity) ||
             !Number.isInteger(secondaryQuantity) ||
@@ -245,7 +245,7 @@ function ReceiptForm({
                 slotProps={{ htmlInput: { min: 0, max: 2147483647, step: 1 } }}
                 fullWidth
               />
-              <TextField
+              {line.product?.secondaryUnit && <TextField
                 label={`เศษ${line.product?.secondaryUnit ?? "หน่วยรอง"}`}
                 type="number"
                 value={line.secondary}
@@ -254,9 +254,9 @@ function ReceiptForm({
                 }
                 slotProps={{ htmlInput: { min: 0, max: 2147483647, step: 1 } }}
                 fullWidth
-              />
+              />}
             </Stack>
-            {line.product && (
+            {line.product?.secondaryUnit && (
               <Typography variant="caption" color="text.secondary">
                 1 {line.product.primaryUnit} = {line.product.unitsPerPrimary}{" "}
                 {line.product.secondaryUnit}

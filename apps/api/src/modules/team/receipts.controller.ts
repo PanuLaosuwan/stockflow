@@ -246,6 +246,7 @@ export class ReceiptsController {
         throw new ConflictException(
           "หน่วยสินค้าถูกแก้ไข กรุณาโหลดใหม่ก่อนบันทึก",
         );
+      if (!product.secondaryUnit && line.secondaryQuantity !== 0) throw new BadRequestException("สินค้านี้ไม่มีหน่วยรอง กรุณากรอกเฉพาะหน่วยหลัก");
       const quantity =
         line.primaryQuantity * product.unitsPerPrimary + line.secondaryQuantity;
       if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > MAX)

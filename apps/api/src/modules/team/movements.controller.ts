@@ -137,6 +137,7 @@ export class MovementsController {
       if (!p) throw new BadRequestException("สินค้าถูกลบแล้ว");
       if (p.unitsPerPrimary !== l.unitsPerPrimary)
         throw new ConflictException("หน่วยสินค้าถูกแก้ไข กรุณาโหลดใหม่");
+      if (!p.secondaryUnit && l.secondaryQuantity !== 0) throw new BadRequestException("สินค้านี้ไม่มีหน่วยรอง กรุณากรอกเฉพาะหน่วยหลัก");
       const quantity =
         l.primaryQuantity * p.unitsPerPrimary + l.secondaryQuantity;
       if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > MAX)

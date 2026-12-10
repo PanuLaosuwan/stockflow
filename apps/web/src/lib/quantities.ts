@@ -2,6 +2,7 @@ export function formatProductQuantity(
   quantity: number,
   p: { unitsPerPrimary: number; primaryUnit: string; secondaryUnit: string },
 ) {
+  if (!p.secondaryUnit) return `${quantity.toLocaleString("en-US")} ${p.primaryUnit}`;
   const packs = Math.floor(quantity / p.unitsPerPrimary),
     loose = quantity % p.unitsPerPrimary;
   return (
@@ -25,7 +26,7 @@ export function formatCountRemainder(
     count.wetUnits % product.unitsPerPrimary,
   ];
   const units = [product.primaryUnit, product.primaryUnit, product.secondaryUnit];
-  const value = parts.map((amount, index) => amount ? `${amount.toLocaleString("en-US")} ${units[index]}` : "-").join("/");
+  const value = parts.slice(0, product.secondaryUnit ? 3 : 2).map((amount, index) => amount ? `${amount.toLocaleString("en-US")} ${units[index]}` : "-").join("/");
   return count.wetMl ? `${value} + ${count.wetMl.toLocaleString("en-US")} ml` : value;
 }
 
@@ -34,6 +35,7 @@ export function formatAllocationQuantity(
   quantity: number,
   product: { unitsPerPrimary: number; primaryUnit: string; secondaryUnit: string },
 ) {
+  if (!product.secondaryUnit) return `${quantity.toLocaleString("en-US", {maximumFractionDigits:10})} ${product.primaryUnit}`;
   const absolute = Math.abs(quantity);
   const primary = Math.floor(absolute / product.unitsPerPrimary);
   const secondary = absolute % product.unitsPerPrimary;

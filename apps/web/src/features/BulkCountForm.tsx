@@ -60,12 +60,12 @@ export function BulkCountForm({ products, counts, context, onLatest, onClose, on
         <Typography variant="subtitle2" sx={{mb:1}}>{p.name} {count ? '· มียอดเดิม' : ''}</Typography>
         {prior && <Typography variant="caption">ยอดจาก {prior.businessDate.split('-').reverse().join('/')} · {prior.round === 'OPEN' ? 'รอบเปิด' : prior.round === 'CLOSE' ? 'รอบปิด' : prior.round.slice(1,3) + ':00'}</Typography>}
         <Box sx={{display:'grid',gridTemplateColumns:{xs:'1fr 1fr',md:'repeat(4, 1fr)'},gap:1}}>
-          {fields.map((f,i) => i === 3 && p.category !== 'เหล้า' ? null : <TextField key={f} size="small" type="number"
+          {fields.map((f,i) => (i === 3 && p.category !== 'เหล้า') || (i === 2 && !p.secondaryUnit) ? null : <TextField key={f} size="small" type="number"
             name={`${p.id}:${f}`} label={[`แห้ง (${p.primaryUnit})`,`เปียก (${p.primaryUnit})`,`เปียกเศษ (${p.secondaryUnit})`,'เหล้าเหลือ (ml)'][i]}
             defaultValue={values[i]} disabled={i === 3 && !p.volumeMl}
             slotProps={{htmlInput:{min:0,step:i === 3 ? 0.001 : 1,'aria-label':`${p.name} ${['ยอดแห้ง','ยอดเปียกหน่วยหลัก','ยอดเปียกหน่วยรอง','เหล้าเหลือ ml'][i]}`}}} />)}
         </Box>
-        <Stack sx={{mt:0.5}}><Typography variant="caption" color="text.secondary">1 {p.primaryUnit} = {p.unitsPerPrimary} {p.secondaryUnit}</Typography>
+        <Stack sx={{mt:0.5}}><Typography variant="caption" color="text.secondary">{p.secondaryUnit ? `1 ${p.primaryUnit} = ${p.unitsPerPrimary} ${p.secondaryUnit}` : p.primaryUnit}</Typography>
           {p.category === 'เหล้า' && <Typography variant="caption" color="text.secondary">{p.volumeMl ? 'ขวดเต็มที่เปิดแล้วลงยอดเปียก ส่วนขวดที่ใช้บางส่วนลง ml เท่านั้น ไม่ให้นับซ้ำ' : 'ยังไม่ระบุปริมาตรต่อขวด จึงยังลง ml ไม่ได้'}</Typography>}
         </Stack>
       </Box>;

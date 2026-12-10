@@ -45,7 +45,7 @@ const primaryUnits = ["ถาด", "แพค", "ขวด", "ชิ้น", "�
 const secondaryUnits = ["กระป๋อง", "ขวด", "ชิ้น"];
 const code = (p: Product) => `SKU-${String(p.code).padStart(6, "0")}`;
 const units = (p: Product) =>
-  `1 ${p.primaryUnit} = ${p.unitsPerPrimary} ${p.secondaryUnit}`;
+  p.secondaryUnit ? `1 ${p.primaryUnit} = ${p.unitsPerPrimary} ${p.secondaryUnit}` : p.primaryUnit;
 export function ProductForm({
   product,
   eventId,
@@ -59,6 +59,7 @@ export function ProductForm({
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
+  const [secondaryUnit, setSecondaryUnit] = useState(product?.secondaryUnit ?? "");
   return (
     <FormDialog
       title={
@@ -81,8 +82,8 @@ export function ProductForm({
             name: d.get("name"),
             category: d.get("category"),
             primaryUnit: d.get("primaryUnit"),
-            secondaryUnit: d.get("secondaryUnit"),
-            unitsPerPrimary: Number(d.get("unitsPerPrimary")),
+            secondaryUnit,
+            unitsPerPrimary: secondaryUnit ? Number(d.get("unitsPerPrimary")) : 1,
             volumeMl: d.get("volumeMl") ? Number(d.get("volumeMl")) : null,
           },
         );
@@ -114,7 +115,7 @@ export function ProductForm({
         [
           { name: "category", label: "ประเภทสินค้า", items: categories },
           { name: "primaryUnit", label: "หน่วยหลัก", items: primaryUnits },
-          { name: "secondaryUnit", label: "หน่วยรอง", items: secondaryUnits },
+
         ] as const
       ).map((field) => (
         <TextField
@@ -136,7 +137,11 @@ export function ProductForm({
           ))}
         </TextField>
       ))}
-      <TextField
+      <TextField select label="หน่วยรอง (ไม่บังคับ)" name="secondaryUnit" value={secondaryUnit} onChange={event => setSecondaryUnit(event.target.value)} slotProps={{select:{native:true},inputLabel:{shrink:true}}}>
+        <option value="">ไม่มีหน่วยรอง</option>
+        {secondaryUnits.map(unit => <option key={unit} value={unit}>{unit}</option>)}
+      </TextField>
+      {secondaryUnit && <TextField
         label="จำนวนหน่วยรองต่อ 1 หน่วยหลัก"
         name="unitsPerPrimary"
         type="number"
@@ -144,9 +149,9 @@ export function ProductForm({
         defaultValue={product?.unitsPerPrimary ?? ""}
         helperText="เช่น 1 ถาด มี 12 กระป๋อง"
         slotProps={{ htmlInput: { min: 1, max: 2147483647, step: 1 } }}
-      />
+      />}
       <TextField
-        label="ปริมาตรต่อหน่วยรอง (ml)"
+        label={secondaryUnit ? "ปริมาตรต่อหน่วยรอง (ml)" : "ปริมาตรต่อหน่วยหลัก (ml)"}
         name="volumeMl"
         type="number"
         defaultValue={product?.volumeMl ?? ""}

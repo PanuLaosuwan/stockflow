@@ -78,7 +78,7 @@ export async function assertTransferAvailable(tx: Prisma.TransactionClient, even
     const available = inventory.values.get(k) ?? new Prisma.Decimal(0);
     if (available.lt(line.quantity)) {
       const product = await tx.product.findUniqueOrThrow({ where: { id: line.productId } });
-      throw new BadRequestException(`${product.name}: จำนวนโอนเกินยอดที่มีหลังหักรายการรอยืนยัน (เหลือ ${Prisma.Decimal.max(available, 0).toFixed(3)} ${product.secondaryUnit})`);
+      throw new BadRequestException(`${product.name}: จำนวนโอนเกินยอดที่มีหลังหักรายการรอยืนยัน (เหลือ ${Prisma.Decimal.max(available, 0).toFixed(3)} ${product.secondaryUnit || product.primaryUnit})`);
     }
   }
 }

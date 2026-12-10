@@ -31,11 +31,18 @@ const input = z
       "อื่นๆ",
     ]),
     primaryUnit: z.enum(["ถาด", "แพค", "ขวด", "ชิ้น", "ลัง", "กล่อง", "ถุง"]),
-    secondaryUnit: z.enum(["กระป๋อง", "ขวด", "ชิ้น"]),
-    unitsPerPrimary: z.number().int().min(1).max(2147483647),
+    secondaryUnit: z.enum(["", "กระป๋อง", "ขวด", "ชิ้น"]).nullish(),
+    unitsPerPrimary: z.number().int().min(1).max(2147483647).optional(),
     volumeMl: z.number().finite().positive().nullable().optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.secondaryUnit && data.unitsPerPrimary === undefined)
+      ctx.addIssue({code:'custom',path:['unitsPerPrimary'],message:'กรุณาระบุจำนวนหน่วยรองต่อหน่วยหลัก'});
+    if (!data.secondaryUnit && data.unitsPerPrimary !== undefined && data.unitsPerPrimary !== 1)
+      ctx.addIssue({code:'custom',path:['unitsPerPrimary'],message:'สินค้าที่ไม่มีหน่วยรองต้องใช้ตัวคูณ 1'});
+  })
+  .transform(data => ({...data,secondaryUnit:data.secondaryUnit ?? '',unitsPerPrimary:data.unitsPerPrimary ?? 1}));
 @Controller()
 export class ProductsController {
   constructor(private readonly s: TeamService) {}

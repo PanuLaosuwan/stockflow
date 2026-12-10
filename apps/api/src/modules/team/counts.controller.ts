@@ -176,6 +176,7 @@ export class CountsController {
       const product = await tx.product.findUniqueOrThrow({ where: { id: d.productId } });
       if (product.unitsPerPrimary !== d.unitsPerPrimary) throw new ConflictException('หน่วยสินค้าถูกแก้ไข กรุณาโหลดใหม่');
       if (d.wetMl && (product.category !== 'เหล้า' || !product.volumeMl)) throw new BadRequestException('ยอด ml ใช้กับเหล้าที่ระบุปริมาตรต่อขวดแล้วเท่านั้น');
+      if (!product.secondaryUnit && d.wetSecondary !== 0) throw new BadRequestException("สินค้านี้ไม่มีหน่วยรอง กรุณากรอกเฉพาะหน่วยหลัก");
       const dryUnits = d.dryPrimary * product.unitsPerPrimary;
       const wetUnits = d.wetPrimary * product.unitsPerPrimary + d.wetSecondary;
       if (![dryUnits,wetUnits].every(n => Number.isSafeInteger(n) && n <= 2147483647)) throw new BadRequestException('จำนวนเกินขอบเขตที่รองรับ');
