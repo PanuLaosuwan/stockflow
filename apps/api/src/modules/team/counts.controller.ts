@@ -1,3 +1,4 @@
+import { pointInventory } from "./point-inventory.js";
 import { calculateCountUsage } from './count-usage.js';
 import { countRoundOrder } from './count-round-order.js';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -64,7 +65,8 @@ export class CountsController {
         }
         usage = calculateCountUsage(visible, flows, new Map(counts.map(row => [row.productId, row.product.volumeMl])));
       }
-      return { points, catalogIds: links.map(link => link.productId), products: [...new Map([...links.map(l => l.product), ...counts.map(c => c.product)].map(p => [p.id,p])).values()],
+      const inventory = await pointInventory(tx, eventId, points.map(p => p.id));
+      return { receivedProductIds: inventory.receivedProductIds, points, catalogIds: links.map(link => link.productId), products: [...new Map([...links.map(l => l.product), ...counts.map(c => c.product)].map(p => [p.id,p])).values()],
         counts: visible.map((c, index) => ({ ...c, ...usage[index], businessDate: c.businessDate.toISOString().slice(0,10), wetMl: Number(c.wetMl) })) };
     }, { isolationLevel: 'RepeatableRead' });
   }

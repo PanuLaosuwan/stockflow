@@ -125,7 +125,7 @@ export function Events({ user }: { user: User }) {
             assistant={managesEvent(workspace.role)}
           />
         ) : (
-          <EventOverview workspace={workspace} />
+          <EventOverview workspace={workspace} onReload={async () => { setWorkspace(await api<Workspace>(`/events/${workspace.event.id}/workspace`)); }} />
         )}
       </Box>
     );

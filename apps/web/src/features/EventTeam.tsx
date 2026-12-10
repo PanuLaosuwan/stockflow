@@ -201,7 +201,7 @@ export function EventTeam({
           เพิ่มจุดทำงาน
         </Button>
       </Stack>
-      <Records
+      <Records onReload={refresh}
         rows={team?.points ?? []}
         loading={loading}
         empty="เพิ่มจุดทำงาน เช่น Stock กลาง หรือ Bar A"
@@ -258,7 +258,7 @@ export function EventTeam({
           เพิ่มคนเข้า Event
         </Button>
       </Stack>
-      <Records
+      <Records onReload={refresh}
         rows={[...(team?.memberships ?? [])].sort(compareEventMembers)}
         loading={loading}
         empty="ยังไม่ได้มอบหมายผู้ใช้เข้า Event นี้"

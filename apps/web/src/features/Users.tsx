@@ -48,7 +48,7 @@ export function Users({ onSelfChange }: { onSelfChange: () => Promise<void> }) {
           {error}
         </Alert>
       )}
-      <Records
+      <Records onReload={refresh}
         rows={rows}
         loading={loading}
         empty="ยังไม่มีผู้ใช้"

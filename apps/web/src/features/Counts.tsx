@@ -19,9 +19,9 @@ import type { Product } from './Products';
 dayjs.extend(utc); dayjs.extend(timezone);
 const zone = 'Asia/Bangkok';
 export interface Count { businessDate: string; usageUnits?: number | null; usageIssue?: string | null; id: string; pointId: string; round: string; productId: string; dryUnits: number; wetUnits: number; wetMl: number; version: number; updatedAt: string; countedAt: string; actor: { nickname: string } | null }
-interface Data { catalogIds: string[]; points: Point[]; products: Product[]; counts: Count[] }
+interface Data { receivedProductIds: Record<string, string[]>; catalogIds: string[]; points: Point[]; products: Product[]; counts: Count[] }
 export function Counts({ eventId, event }: { eventId: string; event: EventDetails }) {
-  const [data,setData] = useState<Data>({points:[],products:[],counts:[],catalogIds:[]});
+  const [data,setData] = useState<Data>({receivedProductIds:{},points:[],products:[],counts:[],catalogIds:[]});
   const [tab, setTab] = useState<'entry' | 'summary' | 'usage' | 'total'>('entry');
   const [pointId,setPointId] = useState('');
   const [date,setDate] = useState<Dayjs | null>(dayjs().tz(zone));
@@ -31,6 +31,7 @@ export function Counts({ eventId, event }: { eventId: string; event: EventDetail
   const [mode,setMode] = useState('H');
   const [manualTime, setManualTime] = useState(false);
   const [error,setError] = useState(''), [success,setSuccess] = useState(''), [loading,setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [bulk,setBulk] = useState(false);
   const [cancelRound, setCancelRound] = useState<null | {
     pointId: string; businessDate: string; round: string; detail: string;
@@ -53,9 +54,10 @@ export function Counts({ eventId, event }: { eventId: string; event: EventDetail
   const countedAt = valid && tab === 'entry' && mode === 'H' ? dayjs.tz(`${businessDate} ${time!.format('HH')}:00`,zone).toISOString() : undefined;
   const queryRound = tab === 'entry' ? round : undefined;
   const point = data.points.find(p => p.id === pointId);
-  async function refresh() {
+  async function refresh(keepTables = false) {
     const seq = ++sequence.current;
     if (!valid) { setLoading(false); return; }
+    setRefreshing(keepTables);
     setLoading(true); setError('');
     try {
       const q = new URLSearchParams();
@@ -69,13 +71,13 @@ export function Counts({ eventId, event }: { eventId: string; event: EventDetail
       setData(result);
       setPointId(current => result.points.some(p => p.id === current) ? current : result.points[0]?.id ?? '');
     } catch(e) { if(seq === sequence.current) setError((e as Error).message); }
-    finally { if(seq === sequence.current) setLoading(false); }
+    finally { if(seq === sequence.current) { setLoading(false); setRefreshing(false); } }
   }
   useEffect(() => { void refresh(); return () => { sequence.current++; }; },[eventId,businessDate,queryRound,valid,tab,reportDay]);
   const pointCounts = data.counts.filter(count => count.pointId === pointId && (tab !== 'entry' || (count.businessDate === businessDate && (count.round.startsWith('H') ? count.round.slice(0,3) : count.round) === round)));
   const byProduct = new Map(pointCounts.map(count => [count.productId, count]));
   const catalog = new Set(data.catalogIds);
-  const pointProducts = data.products.filter(product => catalog.has(product.id) || byProduct.has(product.id));
+  const pointProducts = data.products.filter(product => data.receivedProductIds[pointId]?.includes(product.id) && (catalog.has(product.id) || byProduct.has(product.id)));
   const rows = pointProducts.map(p => ({...p,count:byProduct.get(p.id)}));
   const roundLabel = mode === 'OPEN' ? 'รอบเปิด' : mode === 'CLOSE' ? 'รอบปิด' : `รอบ ${time?.format('HH')}:00`;
   const byRound = new Map<string,Count[]>();
@@ -131,7 +133,7 @@ export function Counts({ eventId, event }: { eventId: string; event: EventDetail
       await refresh(); setSuccess(`บันทึกยอด ${lines.length} สินค้าแล้ว`);
     }} />}
     {!loading && !data.points.length && <Alert severity="info">ยังไม่มีจุดที่คุณมีสิทธิ์นับยอด</Alert>}
-    {valid && !error && pointId && <Records compact loading={loading} rows={rows} empty="ยังไม่มีสินค้าใน Event" columns={[
+    {valid && !error && pointId && <Records onReload={refresh} compact loading={loading} rows={rows} empty="ยังไม่มีสินค้าใน Event" columns={[
       {field:'name',headerName:'สินค้า',minWidth:220,flex:1},
       {field:'category',headerName:'ประเภท',width:110,renderCell:({row}) => <ProductCategoryChip category={row.category} />},
       {field:'status',headerName:'สถานะรอบนี้',width:150,renderCell:({row}) => <Chip size="small" color={row.count ? 'success' : 'default'} label={row.count ? 'รายงานแล้ว' : 'ยังไม่รายงาน'} />},
@@ -144,14 +146,14 @@ export function Counts({ eventId, event }: { eventId: string; event: EventDetail
 
     </>}
     {tab !== 'entry' && loading && <Typography role="status">กำลังโหลดสรุปยอด…</Typography>}
-    {tab === 'total' && !error && !loading && <CountSummary usage total points={data.points} products={data.products} counts={data.counts} period="ทั้ง Event" />}
-    {tab === 'usage' && valid && !error && !loading && <>
+    {tab === 'total' && !error && (!loading || refreshing) && <CountSummary receivedProductIds={data.receivedProductIds} loading={loading} onReload={() => refresh(true)} usage total points={data.points} products={data.products} counts={data.counts} period="ทั้ง Event" />}
+    {tab === 'usage' && valid && !error && (!loading || refreshing) && <>
       {!reportDays.length && <Alert severity="info">ยังไม่มียอดปิดสำหรับคำนวณยอดใช้</Alert>}
-      {reportDays.map(day => <CountSummary key={day} usage points={data.points} products={data.products}
+      {reportDays.map(day => <CountSummary receivedProductIds={data.receivedProductIds} loading={loading} onReload={() => refresh(true)} key={day} usage points={data.points} products={data.products}
         counts={data.counts.filter(count => count.businessDate === day && count.round === 'CLOSE')}
         period={dayjs(day).format('DD/MM/YYYY')} />)}
     </>}
-    {tab === 'summary' && valid && !error && !loading && <>
+    {tab === 'summary' && valid && !error && (!loading || refreshing) && <>
       {reportedRounds.length > 0 && (
         <Tabs
           aria-label="รอบที่รายงาน"
@@ -169,7 +171,7 @@ export function Counts({ eventId, event }: { eventId: string; event: EventDetail
       {!reportedRounds.length && <Alert severity="info">ยังไม่มีรายงานในวันงานที่เลือก</Alert>}
       {reportDays.flatMap(day => reportedRounds.filter(key => selectedSummary === 'ALL' || key === selectedSummary).map(key => {
         const counts = byRound.get(key)!.filter(count => count.businessDate === day);
-        return counts.length ? <CountSummary key={`${day}:${key}`} points={data.points} products={data.products} counts={counts}
+        return counts.length ? <CountSummary receivedProductIds={data.receivedProductIds} loading={loading} onReload={() => refresh(true)} key={`${day}:${key}`} points={data.points} products={data.products} counts={counts}
           period={`${dayjs(day).format('DD/MM/YYYY')} · ${summaryLabel(key)}`} /> : null;
       }))}
 

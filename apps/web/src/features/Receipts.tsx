@@ -331,6 +331,7 @@ export function Receipts({ eventId }: { eventId: string }) {
       const result = await api<ReceiptData>(`/events/${eventId}/receipts?${q}`);
       if (sequence === requestSequence.current) {
         setData(result);
+        setDetail(current => current ? result.receipts.find(receipt => receipt.id === current.id) ?? null : null);
         setError("");
       }
     } catch (e) {
@@ -457,7 +458,7 @@ export function Receipts({ eventId }: { eventId: string }) {
         <Tab value="summary" label="สรุปยอดรับ" />
       </Tabs>
       {invalidDate ? <Alert severity="warning">กรุณาระบุวันที่ให้ถูกต้อง หรือล้างวันที่เพื่อดูทั้ง Event</Alert> : error ? <Alert severity="info">ยังไม่แสดงยอดจนกว่าจะโหลดข้อมูลสำเร็จ</Alert> : tab === "history" ? (
-        <Records
+        <Records onReload={refresh}
           compact
           rowHeight={44}
           loading={loading}
@@ -520,7 +521,7 @@ export function Receipts({ eventId }: { eventId: string }) {
           ]}
         />
       ) : (
-        <Records
+        <Records onReload={refresh}
           compact
           rowHeight={44}
           loading={loading}
@@ -621,7 +622,7 @@ export function Receipts({ eventId }: { eventId: string }) {
                   หมายเหตุ: {detail.note}
                 </Typography>
               )}
-              <Records
+              <Records onReload={refresh} loading={loading}
                 compact
                 rows={detail.lines.map((l) => ({ ...l, id: l.productId }))}
                 empty="สินค้าของใบรับนี้ถูกลบจากรายการกลางแล้ว"

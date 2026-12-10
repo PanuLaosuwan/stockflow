@@ -1,10 +1,23 @@
-import { Box, Typography } from "@mui/material";
+import { createContext, useContext, useRef, useState } from "react";
+import { GridToolbar } from "@mui/x-data-grid/internals";
+import { Box, Typography, Tooltip, Alert, SvgIcon } from "@mui/material";
 import {
-  DataGrid,
+  DataGrid, useGridRootProps, ColumnsPanelTrigger, FilterPanelTrigger, ToolbarButton,
   type GridColDef,
   type DataGridProps,
   type GridValidRowModel,
 } from "@mui/x-data-grid";
+const ReloadContext = createContext<{ reload?: () => void; busy: boolean; flip?: () => void; flipped?: boolean }>({ busy: false });
+function RecordsToolbar() {
+  const { slots } = useGridRootProps();
+  const { reload, busy, flip, flipped } = useContext(ReloadContext);
+  return <GridToolbar mainControls={<>
+    {reload && <Tooltip title="โหลดข้อมูลล่าสุด"><span><ToolbarButton aria-label="โหลดข้อมูลล่าสุด" disabled={busy} onClick={reload}><SvgIcon fontSize="small"><path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z" /></SvgIcon></ToolbarButton></span></Tooltip>}
+    {flip && <Tooltip title="สลับแกนตาราง"><ToolbarButton aria-label="สลับแกนตาราง" aria-pressed={flipped} onClick={flip}><SvgIcon fontSize="small"><path d="M4 4h6v6H4zm10 10h6v6h-6zM14 4h6v6h-2V7.4l-5.3 5.3-1.4-1.4L16.6 6H14zM4 14h2v2.6l5.3-5.3 1.4 1.4L7.4 18H10v2H4z" /></SvgIcon></ToolbarButton></Tooltip>}
+    <Tooltip title="คอลัมน์"><ColumnsPanelTrigger render={<ToolbarButton aria-label="คอลัมน์" />}><slots.columnSelectorIcon fontSize="small" /></ColumnsPanelTrigger></Tooltip>
+    <Tooltip title="ตัวกรอง"><FilterPanelTrigger render={<ToolbarButton aria-label="ตัวกรอง" />}><slots.openFilterButtonIcon fontSize="small" /></FilterPanelTrigger></Tooltip>
+  </>} />;
+}
 export function Records<T extends GridValidRowModel>({
   rows,
   columns,
@@ -13,7 +26,13 @@ export function Records<T extends GridValidRowModel>({
   compact = false,
   rowHeight,
   getRowClassName,
+  onReload,
+  onFlip,
+  flipped,
 }: {
+  onFlip?: () => void;
+  flipped?: boolean;
+  onReload?: () => Promise<unknown> | void;
   rows: T[];
   columns: GridColDef<T>[];
   loading?: boolean;
@@ -22,10 +41,24 @@ export function Records<T extends GridValidRowModel>({
   rowHeight?: number;
   getRowClassName?: DataGridProps<T>["getRowClassName"];
 }) {
+  const [reloading, setReloading] = useState(false);
+  const [reloadError, setReloadError] = useState("");
+  const busyRef = useRef(false);
+  async function reload() {
+    if (!onReload || busyRef.current || loading) return;
+    busyRef.current = true;
+    setReloading(true); setReloadError("");
+    try { await onReload(); }
+    catch (error) { setReloadError(error instanceof Error ? error.message : "โหลดข้อมูลไม่สำเร็จ กรุณาลองใหม่"); }
+    finally { busyRef.current = false; setReloading(false); }
+  }
   return (
+    <ReloadContext.Provider value={{ reload: onReload ? reload : undefined, busy: loading || reloading, flip: onFlip, flipped }}>
+    {reloadError && <Alert severity="error">{reloadError}</Alert>}
+
     <Box
       sx={{
-        height: compact ? 380 : 480,
+        height: compact ? 760 : 960,
         width: "100%",
         minWidth: 0,
         bgcolor: "background.paper",
@@ -37,7 +70,8 @@ export function Records<T extends GridValidRowModel>({
         rows={rows}
         getRowClassName={getRowClassName}
         columns={columns}
-        loading={loading}
+        loading={loading || reloading}
+        slots={{ toolbar: RecordsToolbar }}
         disableRowSelectionOnClick
         showToolbar
         pageSizeOptions={[50, 100]}
@@ -59,12 +93,14 @@ export function Records<T extends GridValidRowModel>({
         }}
         sx={{
           borderColor: "divider",
+          "& .matrix-total-cell": { bgcolor: "action.selected", fontWeight: 700 },
           "& .stock-group-total, & .stock-group-total:hover": { bgcolor: "action.selected" },
           "& .stock-group-total .MuiDataGrid-cell": { fontWeight: 700 },
           "& .MuiDataGrid-cell": { display: "flex", alignItems: "center" },
         }}
       />
     </Box>
+    </ReloadContext.Provider>
   );
 }
 export function Heading({

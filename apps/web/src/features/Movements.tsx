@@ -1,3 +1,4 @@
+import { MatrixRecords } from "../components/MatrixRecords";
 import { orderStockAndBars } from "../lib/pointOrder";
 import { createUuid } from "../lib/uuid";
 import { EventDayTabs } from "../components/EventDayTabs";
@@ -85,6 +86,9 @@ interface Allocation {
   missingVolume?: Record<string, boolean>;
 }
 interface Data {
+  receivedProductIds: Record<string,string[]>;
+  available: Record<string,Record<string,number | null>>;
+  sameStockBarsOnly: boolean;
   points: Point[];
   managedPointIds: string[];
   allPoints: boolean;
@@ -129,6 +133,13 @@ function MovementForm({
         (data.managedPointIds.length === 1 ? data.managedPointIds[0]! : ""),
     ),
     [destinationId, setDestinationId] = useState(movement?.destinationId ?? "");
+  const destinationAllowed = (point: Point, selectedSource = sourceId) => {
+    if (point.id === selectedSource) return false;
+    if (!data.sameStockBarsOnly) return true;
+    const source = data.points.find(p => p.id === selectedSource);
+    return point.kind === "BAR" && Boolean(source?.primaryStockId) && point.primaryStockId === source?.primaryStockId;
+  };
+  const destinations = orderStockAndBars(data.points).filter(p => destinationAllowed(p));
   const [date, setDate] = useState<Dayjs | null>(
     movement ? dayjs(movement.businessDate) : dayjs().tz(zone),
   );
@@ -163,7 +174,7 @@ function MovementForm({
         (p) => [p.id, p],
       ),
     ).values(),
-  ];
+  ].filter(product => data.receivedProductIds[sourceId]?.includes(product.id));
   function change(key: string, update: Partial<FormLine>) {
     setLines((old) =>
       old.map((l) => (l.key === key ? { ...l, ...update } : l)),
@@ -184,7 +195,7 @@ function MovementForm({
         if (
           !sourceId ||
           (kind === "TRANSFER" &&
-            (!destinationId || destinationId === sourceId))
+            (!destinations.some(p => p.id === destinationId)))
         )
           throw new Error("กรุณาเลือกจุดให้ถูกต้อง");
         const items = lines.map((l) => {
@@ -258,7 +269,8 @@ function MovementForm({
         value={sourceId}
         onChange={(e) => {
           setSourceId(e.target.value);
-          if (destinationId === e.target.value) setDestinationId("");
+          setLines(previous => previous.map(line => line.product && !data.receivedProductIds[e.target.value]?.includes(line.product.id) ? {...line,product:null,primary:"0",secondary:"0"} : line));
+          if (!data.points.some(p => p.id === destinationId && destinationAllowed(p, e.target.value))) setDestinationId("");
         }}
       >
         {data.points
@@ -274,12 +286,12 @@ function MovementForm({
           select
           label="ปลายทาง"
           required
-          value={destinationId}
+          value={destinations.some(p => p.id === destinationId) ? destinationId : ""}
+          helperText={data.sameStockBarsOnly ? "เลือกได้เฉพาะบาร์ภายใต้ Stock เดียวกับต้นทาง" : undefined}
           sx={{ '& .MuiSelect-select': { color: data.points.find(p => p.id === destinationId)?.kind === 'STOCK' ? 'primary.main' : 'text.primary' } }}
           onChange={(e) => setDestinationId(e.target.value)}
         >
-          {orderStockAndBars(data.points)
-            .filter((p) => p.id !== sourceId)
+          {destinations
             .map((p) => (
               <MenuItem key={p.id} value={p.id} sx={{ color: p.kind === 'STOCK' ? 'primary.main' : 'text.primary', pl: p.kind === 'BAR' && p.primaryStockId ? 4 : 2 }}>
                 {p.name} ({p.kind === "STOCK" ? "Stock" : "Bar"})
@@ -397,8 +409,7 @@ function MovementForm({
       </Button>
       {!options.length && (
         <Alert severity="warning">
-          ยังไม่มีสินค้าใน Event ให้ Assistant หรือ Head Manpower
-          เพิ่มสินค้าก่อน
+          ยังไม่มีสินค้าที่รับเข้าในจุดต้นทางนี้
         </Alert>
       )}
       <TextField
@@ -412,7 +423,7 @@ function MovementForm({
     </FormDialog>
   );
 }
-function Detail({ movement: m }: { movement: Movement }) {
+function Detail({ movement: m, onReload, loading }: { movement: Movement; onReload?: () => Promise<void>; loading?: boolean }) {
   return (
     <Stack spacing={1.5}>
       <Typography>
@@ -439,7 +450,7 @@ function Detail({ movement: m }: { movement: Movement }) {
           </>
         )}
       </Typography>
-      <Records
+      <Records onReload={onReload} loading={loading}
         compact
         rows={m.lines.map((l) => ({ ...l, id: l.productId }))}
         empty="สินค้าถูกลบจากรายการกลางแล้ว"
@@ -464,6 +475,8 @@ function Detail({ movement: m }: { movement: Movement }) {
 }
 export function Movements({ eventId, event, pendingReceipts = false }: { event: EventDetails; eventId: string; pendingReceipts?: boolean }) {
   const [data, setData] = useState<Data>({
+    receivedProductIds: {}, available: {},
+    sameStockBarsOnly: false,
     points: [],
     managedPointIds: [],
     allPoints: false,
@@ -505,6 +518,7 @@ export function Movements({ eventId, event, pendingReceipts = false }: { event: 
       );
       if (seq === sequence.current) {
         setData(d);
+        setDetail(current => current ? d.history.find(movement => movement.id === current.id) ?? null : null);
         setError("");
       }
     } catch (e) {
@@ -547,14 +561,18 @@ export function Movements({ eventId, event, pendingReceipts = false }: { event: 
       const quantities: Record<string, number> = {};
       for (const member of members) {
         for (const [sku, amount] of Object.entries(member.quantities)) {
-          quantities[sku] = (quantities[sku] ?? 0) + amount;
+          if (data.receivedProductIds[member.id]?.includes(sku)) quantities[sku] = (quantities[sku] ?? 0) + amount;
         }
       }
       return [...members, { id: "total:" + stock.id, name: `รวม ${stock.name} ทั้งหมด`, quantities, groupMembers: members }];
     }),
     ...data.allocations.filter(bar => !primaryStock.get(bar.id)),
   ] : [...data.allocations, ...stockRows];
+  function hasReceived(row: Allocation, productId: string): boolean {
+    return row.groupMembers ? row.groupMembers.some(member => hasReceived(member, productId)) : Boolean(data.receivedProductIds[row.id]?.includes(productId));
+  }
   function allocationLabel(row: Allocation, product: Product) {
+    if (!hasReceived(row, product.id)) return "";
     const value = formatAllocationQuantity(row.quantities[product.id] ?? 0, product);
     if (!dateKey || row.isStock) return value;
     if (row.groupMembers) {
@@ -564,55 +582,19 @@ export function Movements({ eventId, event, pendingReceipts = false }: { event: 
     if (row.missingVolume?.[product.id]) return "ขาดปริมาตรต่อขวด";
     return value;
   }
-  const allocationColumns: GridColDef<Allocation>[] = [
-    {
-      field: "name", headerName: "บาร์ / Stock", width: 240, sortable: false,
-      renderCell: ({ row }) => (
-        <Typography component="span" sx={{ fontSize: "inherit", color: row.isStock ? "#7b1fa2" : "inherit" }}>
-          {row.name}
-        </Typography>
-      ),
-    },
-    ...(hasGroups ? [{field: "group", headerName: "Stock หลัก", width: 150,
-      valueGetter: (_: unknown, row: Allocation) => row.isStock || row.groupMembers ? "-" :
-        data.points.find(p => p.id === primaryStock.get(row.id))?.name ?? "ยังไม่ระบุ"}] : []),
-    ...data.products.map((p) => ({
-      field: "sku_" + p.id,
-      headerName: p.name,
-      description: `SKU-${String(p.code).padStart(6, "0")} · 1 ${p.primaryUnit} = ${p.unitsPerPrimary} ${p.secondaryUnit}`,
-      width: 200,
-      align: "right" as const,
-      headerAlign: "right" as const,
-      sortable: false,
-      valueGetter: (_: unknown, row: Allocation) => row.quantities[p.id] ?? 0,
-      valueFormatter: (_: unknown, row: Allocation) =>
-        allocationLabel(row, p),
-      renderCell: ({ row }: { row: Allocation }) => row.groupMembers ? allocationLabel(row, p) : row.isStock ? (
-        <Typography component="span" sx={{ fontSize: "inherit", fontVariantNumeric: "tabular-nums", color: (row.quantities[p.id] ?? 0) < 0 ? "error.main" : "#7b1fa2" }}>
-          {allocationLabel(row, p)}
-          {(row.quantities[p.id] ?? 0) < 0 ? " · ยอดติดลบ ตรวจสอบ" : ""}
-        </Typography>
-      ) : (
-        <Button
-          size="small"
-          title={dateKey && row.carryIn?.[p.id] !== undefined
-            ? `ยอดยกมา ${(row.carryIn[p.id]! / p.unitsPerPrimary).toLocaleString("th-TH")} · โอนสุทธิวันนี้ ${(((row.quantities[p.id] ?? 0) - row.carryIn[p.id]!) / p.unitsPerPrimary).toLocaleString("th-TH")}`
-            : undefined}
-          sx={{ minWidth: 0, px: 0, fontSize: "inherit", fontVariantNumeric: "tabular-nums" }}
-          onClick={() => {
-            setFocus({
-              pointId: row.id,
-              productId: p.id,
-            });
-            setPendingOnly(false);
-            setTab("transfers");
-          }}
-        >
-          {allocationLabel(row, p)}
-        </Button>
-      ),
-    })),
-  ];
+  const allocationProducts = data.products.filter(product => allocationRows.some(row => hasReceived(row,product.id)));
+  const allocationMap = new Map(allocationRows.map(row => [row.id,row]));
+  const productMap = new Map(allocationProducts.map(product => [product.id,product]));
+  const allocationText = (pointId: string, productId: string) => allocationLabel(allocationMap.get(pointId)!,productMap.get(productId)!);
+  function allocationCell(pointId: string, productId: string) {
+    const row = allocationMap.get(pointId)!;
+    if (!hasReceived(row,productId)) return null;
+    const text = allocationText(pointId,productId);
+    if (row.groupMembers || row.isStock) return <Typography component="span" sx={{fontSize:'inherit',fontWeight:'inherit',color:(row.quantities[productId] ?? 0) < 0 ? 'error.main' : 'inherit'}}>{text}</Typography>;
+    return <Button size="small" sx={{minWidth:0,px:0,fontSize:'inherit'}} onClick={() => {
+      setFocus({pointId,productId}); setPendingOnly(false); setTab('transfers');
+    }}>{text}</Button>;
+  }
   return (
     <>
       <Heading
@@ -701,14 +683,11 @@ export function Movements({ eventId, event, pendingReceipts = false }: { event: 
             · ไม่หักเบิก/เสียหาย/สูญหาย ·
             ยอดติดลบได้เมื่อโอนออกมากกว่ารับเข้าในช่วงที่เลือก
           </Alert>
-          <Records
-            compact
-            loading={loading}
-            rows={data.allocations.length || data.stockBalances.length ? allocationRows : []}
-            getRowClassName={({row}: {row: Allocation}) => row.groupMembers ? "stock-group-total" : ""}
-            columns={allocationColumns}
-            empty="ยังไม่มีบาร์ในขอบเขตที่ดูแล"
-          />
+          <MatrixRecords onReload={refresh} loading={loading}
+            points={allocationRows.map(row => ({id:row.id,name:row.name,stock:row.isStock,total:Boolean(row.groupMembers),
+              groupName: !row.isStock && !row.groupMembers ? data.points.find(p => p.id === primaryStock.get(row.id))?.name : undefined}))}
+            products={allocationProducts} value={allocationText} renderValue={allocationCell}
+            empty="ยังไม่มีสินค้าที่รับเข้าในจุดที่ดูแล" />
           {data.stockBalances.length > 0 && (
             <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
               Stock คงเหลือคำนวณ = รับของสะสม + โอนเข้า − โอนออก − เบิก/เสียหาย/สูญหาย
@@ -734,7 +713,7 @@ export function Movements({ eventId, event, pendingReceipts = false }: { event: 
               </Typography>
             </Stack>
           )}
-          <Records
+          <Records onReload={refresh}
             compact
             rowHeight={44}
             loading={loading}
@@ -837,7 +816,7 @@ export function Movements({ eventId, event, pendingReceipts = false }: { event: 
               <Typography id="depletion-summary-heading" component="h2" variant="h6" sx={{ mb: 1 }}>
                 สรุปเบิก / เสียหาย / สูญหาย
               </Typography>
-              <Records
+              <Records onReload={refresh}
                 compact
                 loading={loading}
                 rows={data.depletion}
@@ -938,7 +917,7 @@ export function Movements({ eventId, event, pendingReceipts = false }: { event: 
             {detail.status === "PENDING" ? "รอยืนยัน" : "มีผลแล้ว"}
           </DialogTitle>
           <DialogContent>
-            <Detail movement={detail} />
+            <Detail movement={detail} onReload={refresh} loading={loading} />
           </DialogContent>
           <DialogActions>
             <Button onClick={() => setDetail(null)}>ปิด</Button>

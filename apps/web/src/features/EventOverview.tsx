@@ -2,7 +2,7 @@ import { Box, Chip, Stack, Typography } from "@mui/material";
 import { roleName, compareEventMembers, pointKindName, type Point, type Workspace } from "../lib/api";
 import { Records } from "../components/Records";
 
-export function EventOverview({ workspace }: { workspace: Workspace }) {
+export function EventOverview({ workspace, onReload }: { workspace: Workspace; onReload: () => Promise<void> }) {
   const points = [...workspace.overviewPoints].sort((a,b)=>({CONTROL_CENTER:0,STOCK:1,BAR:2}[a.kind]-{CONTROL_CENTER:0,STOCK:1,BAR:2}[b.kind])||a.name.localeCompare(b.name,'th',{numeric:true}));
   const members=[...workspace.overviewMembers].sort(compareEventMembers);
   const groups=[{id:'unassigned',name:'ยังไม่ได้ลงจุด',kind:'',members:members.filter(m=>m.assignments.length===0)},...points.map(p=>({...p,members:members.filter(m=>m.assignments.some(a=>a.pointId===p.id))}))];
@@ -16,7 +16,7 @@ export function EventOverview({ workspace }: { workspace: Workspace }) {
         <Chip size="small" label={`${points.filter(p=>p.kind==='CONTROL_CENTER').length} Control Center`}/>
         <Chip size="small" label={`ทีม ${members.length} คน`}/>
       </Stack>
-      <Records compact rows={rows} empty="ยังไม่มีจุดทำงานหรือสมาชิก" columns={[
+      <Records onReload={onReload} compact rows={rows} empty="ยังไม่มีจุดทำงานหรือสมาชิก" columns={[
         {field:'point',headerName:'จุดทำงาน',minWidth:160,flex:1,sortable:false},
         {field:'kind',headerName:'ประเภทจุด',width:150,sortable:false,valueFormatter:v=>pointKindName[v as Point['kind']]??'-'},
         {field:'nickname',headerName:'ผู้ดูแล',minWidth:160,flex:1,sortable:false},

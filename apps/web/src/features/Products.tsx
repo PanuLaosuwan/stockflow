@@ -213,7 +213,7 @@ export function Products() {
           {error}
         </Alert>
       )}
-      <Records
+      <Records onReload={refresh}
         rows={rows}
         loading={loading}
         empty="ยังไม่มีสินค้า · เริ่มจากปุ่มเพิ่มสินค้า"
@@ -414,7 +414,7 @@ export function EventProducts({
           ไม่ลบสินค้ากลาง
         </Typography>
       )}
-      <Records compact rowHeight={assistant?44:36} loading={loading} rows={rows.map((r,index)=>({...r.product,order:index+1}))} columns={columns} empty="ยังไม่มีสินค้าใน Event" />
+      <Records onReload={refresh} compact rowHeight={assistant?44:36} loading={loading} rows={rows.map((r,index)=>({...r.product,order:index+1}))} columns={columns} empty="ยังไม่มีสินค้าใน Event" />
       {pick && (
         <FormDialog
           title="เลือกสินค้าเข้า Event"

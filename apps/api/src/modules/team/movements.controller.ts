@@ -1,3 +1,4 @@
+import { pointInventory, assertTransferAvailable } from "./point-inventory.js";
 import { countRoundOrder } from './count-round-order.js';
 import {
   BadRequestException,
@@ -100,6 +101,16 @@ export class MovementsController {
       throw new BadRequestException(
         "เลือกจุด Bar หรือ Stock ใน Event นี้เท่านั้น",
       );
+  }
+  async transferScope(tx: Prisma.TransactionClient, eventId: string, userId: string, d: z.infer<typeof input>) {
+    if (d.kind !== "TRANSFER") return;
+    const member = await tx.membership.findUnique({ where: { eventId_userId: { eventId, userId } } });
+    if (member?.role !== "HEAD_BAR") return;
+    const points = await tx.point.findMany({ where: { eventId, id: { in: [d.sourceId, d.destinationId!] } } });
+    const source = points.find(p => p.id === d.sourceId);
+    const destination = points.find(p => p.id === d.destinationId);
+    if (source?.kind !== "BAR" || destination?.kind !== "BAR" || !source.primaryStockId || source.primaryStockId !== destination.primaryStockId)
+      throw new ForbiddenException("Head Bar โอนได้เฉพาะบาร์ภายใต้ Stock เดียวกับบาร์ต้นทาง");
   }
   async lines(
     tx: Prisma.TransactionClient,
@@ -283,7 +294,11 @@ export class MovementsController {
             }
           }
         }
+        const inventory = await pointInventory(tx, eventId, allowed ?? points.map(p => p.id));
         return {
+          receivedProductIds: inventory.receivedProductIds,
+          available: inventory.available,
+          sameStockBarsOnly: (await tx.membership.findUnique({ where: { eventId_userId: { eventId, userId: u.id } } }))?.role === "HEAD_BAR",
           catalog: links.map((l) => l.product),
           allPoints: allowed === null,
           points,
@@ -322,6 +337,7 @@ export class MovementsController {
       const allowed = await this.scope(tx, eventId, u.id, true);
       this.access(allowed, d.sourceId);
       await this.points(tx, eventId, d);
+      await this.transferScope(tx, eventId, u.id, d);
       const old = await tx.movement.findUnique({
         where: { requestId: d.requestId },
       });
@@ -337,6 +353,7 @@ export class MovementsController {
       if (d.kind === "TRANSFER" && d.lines.some(l => l.secondaryQuantity !== 0))
         throw new BadRequestException("การโอนใช้จำนวนเต็มหน่วยหลักเท่านั้น");
       const lines = await this.lines(tx, eventId, d.lines, []);
+      if (d.kind === "TRANSFER") await assertTransferAvailable(tx, eventId, d.sourceId, lines);
       return tx.movement.create({
         data: {
           eventId,
@@ -386,6 +403,7 @@ export class MovementsController {
           "เปลี่ยนประเภทรายการไม่ได้ ให้ลบและสร้างใหม่",
         );
       await this.points(tx, eventId, d);
+      await this.transferScope(tx, eventId, u.id, d);
       if (d.kind === "TRANSFER" && d.lines.some(l => l.secondaryQuantity !== 0 &&
         !old.lines.some(previous => previous.productId === l.productId &&
           previous.quantity === l.primaryQuantity * l.unitsPerPrimary + l.secondaryQuantity)))
@@ -396,6 +414,7 @@ export class MovementsController {
         d.lines,
         old.lines.map((l) => l.productId),
       );
+      if (d.kind === "TRANSFER") await assertTransferAvailable(tx, eventId, d.sourceId, lines, id);
       await tx.movementLine.deleteMany({ where: { movementId: id } });
       return tx.movement.update({
         where: { id },
@@ -442,6 +461,7 @@ export class MovementsController {
         throw new ConflictException("รายการเปลี่ยนแล้ว กรุณาโหลดใหม่");
       if (!m.lines.length)
         throw new BadRequestException("ไม่มีสินค้าให้ยืนยัน กรุณาแก้ไขรายการ");
+      await assertTransferAvailable(tx, eventId, m.sourceId, m.lines, id);
       await tx.movement.update({
         where: { id },
         data: {

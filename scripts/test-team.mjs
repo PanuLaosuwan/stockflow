@@ -1,3 +1,4 @@
+import { testInventoryRules } from "./test-inventory-rules.mjs";
 import { readFileSync } from "node:fs";
 import {
   eventDayCount,
@@ -468,6 +469,9 @@ try {
     hc,
     400,
   );
+  // Transfers require a real receipt before any outgoing reservations.
+  await call(moveRoot + "/receipts", "POST", {requestId:randomUUID(),stockPointId:moveStock.id,
+    receivedAt:"2027-04-12T10:00:00+07:00",note:"",lines:[moveLine(1000)]},hc,201);
   const firstMove = await makeMove(moveStock.id, moveA.id, 200);
   eq(net(await report(), moveA.id), 0);
   eq(
@@ -523,7 +527,18 @@ try {
   eq(net(await report(), moveA.id), 200);
   eq((await report()).allocations.length, 1);
   await call(moveBase + "/" + firstMove.id, "DELETE", { version: 2 }, hc, 403);
+  eq((await report()).sameStockBarsOnly, true);
+  const headBarTransfer = (destinationId) => ({...movementBody(moveA.id,destinationId,1),requestId:randomUUID()});
+  await call(moveBase,"POST",headBarTransfer(moveB.id),hc,403); // Unassigned bars are not a shared Stock.
+  await call(moveBase,"POST",headBarTransfer(moveStock.id),hc,403);
+  for (const bar of [moveA,moveB]) await call(moveRoot+"/points/"+bar.id,"PUT",{name:bar.name,kind:"BAR",primaryStockId:moveStock.id},manager);
   const outbound = await makeMove(moveA.id, moveB.id, 1);
+  await call(moveBase+"/"+outbound.id,"PUT",{...movementBody(moveA.id,moveB.id,2),version:1},hc);
+  await call(moveBase+"/"+outbound.id,"PUT",{...movementBody(moveA.id,moveStock.id,2),version:2},hc,403);
+  await call(moveRoot+"/points/"+moveB.id,"PUT",{name:moveB.name,kind:"BAR",primaryStockId:null},manager);
+  await call(moveBase+"/"+outbound.id,"PUT",{...movementBody(moveA.id,moveB.id,2),version:2},hc,403);
+  eq((await report()).history.find(m=>m.id===outbound.id).version,2);
+
   await call(
     moveBase + "/" + outbound.id + "/confirm",
     "POST",
@@ -538,14 +553,14 @@ try {
     { userId: head.id, role: "HEAD_MANPOWER", pointIds: [] },
     manager,
   );
-  await call(moveBase + "/" + outbound.id, "DELETE", { version: 1 }, hc);
+  await call(moveBase + "/" + outbound.id, "DELETE", { version: 2 }, hc);
+  await call(moveRoot+"/points/"+moveA.id,"PUT",{name:moveA.name,kind:"BAR",primaryStockId:null},manager);
   eq((await report()).managedPointIds.length, 3);
   const secondMove = await makeMove(moveStock.id, moveB.id, 300);
   const thirdMove = await makeMove(moveStock.id, moveA.id, 100, "2027-04-14");
   const fourthMove = await makeMove(moveStock.id, moveB.id, 200, "2027-04-14");
   const barTransfer = await makeMove(moveA.id, moveB.id, 30, "2027-04-14");
-  const stockReturn = await makeMove(moveB.id, moveStock.id, 20, "2027-04-14");
-  for (const m of [secondMove, thirdMove, fourthMove, barTransfer, stockReturn])
+  for (const m of [secondMove, thirdMove, fourthMove, barTransfer])
     await call(
       moveBase + "/" + m.id + "/confirm",
       "POST",
@@ -553,6 +568,8 @@ try {
       hc,
       201,
     );
+  const stockReturn = await makeMove(moveB.id, moveStock.id, 20, "2027-04-14");
+  await call(moveBase+"/"+stockReturn.id+"/confirm","POST",{version:1},hc,201);
   let result = await report();
   eq(net(result, moveA.id), 270);
   eq(net(result, moveB.id), 510);
@@ -592,16 +609,8 @@ try {
   await call(moveBase + "/" + loss.id, "DELETE", { version: 1 }, hc, 409);
   await call(moveBase + "/" + loss.id, "DELETE", { version: 2 }, hc);
   eq((await report()).depletion[0].loss, 0);
-  const excess = await makeMove(moveA.id, moveB.id, 9999, "2027-04-14");
-  await call(
-    moveBase + "/" + excess.id + "/confirm",
-    "POST",
-    { version: 1 },
-    hc,
-    201,
-  );
-  eq(net(await report(), moveA.id), 270 - 9999);
-  await call(moveBase + "/" + excess.id, "DELETE", { version: 2 }, hc);
+  await call(moveBase,"POST",{...movementBody(moveA.id,moveB.id,9999,"2027-04-14"),requestId:randomUUID()},hc,400);
+  eq(net(await report(),moveA.id),270);
   await call(
     moveBase + "/" + firstMove.id,
     "PUT",
@@ -651,7 +660,7 @@ try {
     400,
   );
   // Stock balances are cumulative, not just the selected day's flows.
-  for (const [receivedAt, amount] of [["2027-04-12T10:00:00+07:00", 1000], ["2027-04-15T00:00:00+07:00", 100]]) {
+  for (const [receivedAt, amount] of [["2027-04-15T00:00:00+07:00", 100]]) {
     await call(moveRoot + "/receipts", "POST", { requestId: randomUUID(), stockPointId: moveStock.id,
       receivedAt, note: "", lines: [moveLine(amount)] }, hc, 201);
   }
@@ -844,6 +853,8 @@ try {
   await assignBar(moveA, moveStock.id);
   await assignBar(moveB, stockB.id);
   const assignStockHead = pointId => call(moveRoot + "/members", "PUT", {userId:head.id,role:"HEAD_STOCK",pointIds:[pointId]},manager);
+  await call(moveRoot+"/members","PUT",{userId:head.id,role:"HEAD_BAR",pointIds:[moveA.id,moveB.id]},manager);
+  await call(moveBase,"POST",headBarTransfer(moveB.id),hc,403); // Even when assigned both bars, different Stocks cannot transfer.
   await assignStockHead(moveStock.id);
   const crossGroup = await makeMove(moveStock.id,moveB.id,4);
   const confirmCross = status => call(moveBase + "/" + crossGroup.id + "/confirm","POST",{version:1},hc,status);
@@ -1653,6 +1664,7 @@ try {
     manager,
     400,
   );
+  await testInventoryRules(call, eq, manager, base);
   await call("/auth/logout", "POST", {}, manager, 201);
   await call("/auth/me", "GET", undefined, manager, 401);
   console.log(
