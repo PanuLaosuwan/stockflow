@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode, type FormEvent } from "react";
 import {
   Alert,
+  Box,
   Button,
   Dialog,
   DialogTitle,
@@ -55,11 +56,16 @@ export function FormDialog({
       fullScreen={mobile}
       aria-labelledby={id}
     >
-      <form onSubmit={save}>
+      <form onSubmit={save}
+        onInvalidCapture={(event) => {
+          const field = event.target as HTMLInputElement;
+          setError(field.validationMessage || "กรุณาตรวจสอบช่องที่กรอกไม่ครบหรือจำนวนไม่ถูกต้อง");
+        }}
+        style={{display:'flex',flexDirection:'column',flex:'1 1 auto',minHeight:0,overflow:'hidden'}}>
+
         <DialogTitle id={id}>{title}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ pt: 1 }}>
-            {error && <Alert severity="error">{error}</Alert>}
             <fieldset
               disabled={busy}
               style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
@@ -68,7 +74,10 @@ export function FormDialog({
             </fieldset>
           </Stack>
         </DialogContent>
-        <DialogActions sx={{ p: 2 }}>
+        {error && <Box sx={{px:3,pt:1,flexShrink:0,maxHeight:'25vh',overflow:'auto'}}>
+          <Alert severity="error" role="alert">{error}</Alert>
+        </Box>}
+        <DialogActions sx={{ p: 2, flexShrink:0 }}>
           <Button onClick={onClose} disabled={busy}>
             ยกเลิก
           </Button>
